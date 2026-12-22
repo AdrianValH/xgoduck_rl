@@ -746,6 +746,7 @@ from .xgoduck_tricks_env_cfg import (
     make_xgoduck_ball_kick_env_cfg, make_xgoduck_roulade_env_cfg,
     XgoduckBallKickRlCfg, XgoduckBallKickLeftRlCfg, XgoduckRouladeRlCfg,
 )
+from .xgoduck_jump_env_cfg import make_xgoduck_jump_env_cfg, XgoduckJumpRlCfg
 
 for _task_id, _factory, _kwargs, _runner_cfg in (
     ("Mjlab-BallKick-Flat-XgoDuck", make_xgoduck_ball_kick_env_cfg,
@@ -753,6 +754,7 @@ for _task_id, _factory, _kwargs, _runner_cfg in (
     ("Mjlab-BallKick-Left-Flat-XgoDuck", make_xgoduck_ball_kick_env_cfg,
      {"kick_foot": "left"}, XgoduckBallKickLeftRlCfg),
     ("Mjlab-Roulade-Flat-XgoDuck", make_xgoduck_roulade_env_cfg, {}, XgoduckRouladeRlCfg),
+    ("Mjlab-Jump-Flat-XgoDuck", make_xgoduck_jump_env_cfg, {}, XgoduckJumpRlCfg),
 ):
     register_mjlab_task(
         task_id=_task_id,

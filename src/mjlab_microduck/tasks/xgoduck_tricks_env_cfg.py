@@ -36,7 +36,7 @@ BALL_OFFSET_ABS_Y = 0.04133
 HEAD_TOP_AXIS = (0.0, 1.0, 0.0)
 
 
-def _configure_robot(cfg):
+def configure_trick_robot(cfg):
     # Replace only the robot: BallKick must retain its separate ball entity.
     cfg.scene.entities["robot"] = deepcopy(XGODUCK_STANDUP_ROBOT_CFG)
     cfg.events["reset_base"].params["pose_range"]["z"] = (
@@ -51,6 +51,25 @@ def _configure_robot(cfg):
             if term.func.__name__ == "foot_contact_forces":
                 term.func = mdp.foot_contact_forces_safe
     return cfg
+
+
+def add_non_foot_ground_failure(cfg):
+    """End the episode, at a fixed cost, when anything but a foot touches the ground."""
+    # Only the two foot collision geoms may touch terrain. Contact clocks latch
+    # brief touches across all four physics substeps without a force threshold.
+    cfg.scene.sensors = (*cfg.scene.sensors, ContactSensorCfg(
+        name="non_foot_ground_contact",
+        primary=ContactMatch(
+            mode="geom", pattern=r".*_collision", entity="robot",
+            exclude=(r"^(left|right)_foot_collision$",),
+        ),
+        secondary=ContactMatch(mode="body", pattern="terrain"),
+        fields=("found",), reduce="none", num_slots=1, track_air_time=True,
+    ))
+    cfg.terminations["non_foot_ground_contact"] = TerminationTermCfg(
+        func=non_foot_ground_contact,
+    )
+    cfg.rewards["failure"] = RewardTermCfg(func=failure_event_cost, weight=-20.0)
 
 
 def _configure_ballkick_collision_masks(cfg):
@@ -72,23 +91,9 @@ def _configure_ballkick_collision_masks(cfg):
 
 
 def make_xgoduck_ball_kick_env_cfg(play=False, kick_foot="right"):
-    cfg = _configure_robot(make_microduck_ball_kick_env_cfg(play=play, kick_foot=kick_foot))
+    cfg = configure_trick_robot(make_microduck_ball_kick_env_cfg(play=play, kick_foot=kick_foot))
     cfg = _configure_ballkick_collision_masks(cfg)
-    # Only the two foot collision geoms may touch terrain. Contact clocks latch
-    # brief touches across all four physics substeps without a force threshold.
-    cfg.scene.sensors = (*cfg.scene.sensors, ContactSensorCfg(
-        name="non_foot_ground_contact",
-        primary=ContactMatch(
-            mode="geom", pattern=r".*_collision", entity="robot",
-            exclude=(r"^(left|right)_foot_collision$",),
-        ),
-        secondary=ContactMatch(mode="body", pattern="terrain"),
-        fields=("found",), reduce="none", num_slots=1, track_air_time=True,
-    ))
-    cfg.terminations["non_foot_ground_contact"] = TerminationTermCfg(
-        func=non_foot_ground_contact,
-    )
-    cfg.rewards["failure"] = RewardTermCfg(func=failure_event_cost, weight=-20.0)
+    add_non_foot_ground_failure(cfg)
     cfg.rewards["ball_forward_velocity"].weight = 8.0
     cfg.rewards["pose_stand_legs"].params["std"] = 0.4
     # Increase only the XgoDuck kick angular-velocity cost; other tricks retain theirs.
@@ -119,7 +124,7 @@ def make_xgoduck_ball_kick_env_cfg(play=False, kick_foot="right"):
 
 
 def make_xgoduck_roulade_env_cfg(play=False):
-    cfg = _configure_robot(make_microduck_roulade_env_cfg(play=play))
+    cfg = configure_trick_robot(make_microduck_roulade_env_cfg(play=play))
     cfg.scene.entities["robot"] = deepcopy(XGODUCK_ROULADE_ROBOT_CFG)
     cfg.sim.mujoco.timestep = 0.005
     cfg.decimation = 4
