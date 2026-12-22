@@ -78,6 +78,16 @@ uv run python scripts/export.py Mjlab-Velocity-Flat-XgoDuck \
 
 If you omit `--onnx-file`, the file is written to `output.onnx` in the current directory. `*.onnx` is gitignored. Keep the export next to the run that produced it, for example `logs/rsl_rl/xgoduck_velocity/<run>/<run>.onnx`.
 
+### Check a jump
+
+Training clips include the random movements used for exploring, which hide a hop of about one centimetre. This tests the exported file without them, and prints how many ducks stay on their feet and how high they hop:
+
+```bash
+uv run python scripts/check_jump.py path/to/jump.onnx --video-file jump.mp4
+```
+
+A runtime must feed the jump policy its clock in the three walking-command slots: `[cos(2πt/1.6), sin(2πt/1.6), 0]`, starting at `t = 0`.
+
 ## Repository contents
 
 - `src/mjlab_microduck/`: training environments, robot assets, and actuator integration.
