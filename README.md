@@ -52,6 +52,7 @@ uv run train Mjlab-Velocity-Swizzle-XgoDuck --env.scene.num-envs 4096
 | `Mjlab-BallKick-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_ball_kick_right/` |
 | `Mjlab-BallKick-Left-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_ball_kick_left/` |
 | `Mjlab-Roulade-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_roulade/` |
+| `Mjlab-Jump-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_jump/` |
 | `Mjlab-Velocity-Swizzle-XgoDuck` | flat | `logs/rsl_rl/xgoduck_velocity_swizzle/` |
 
 ## Play
@@ -76,6 +77,18 @@ uv run python scripts/export.py Mjlab-Velocity-Flat-XgoDuck \
 ```
 
 If you omit `--onnx-file`, the file is written to `output.onnx` in the current directory. `*.onnx` is gitignored. Keep the export next to the run that produced it, for example `logs/rsl_rl/xgoduck_velocity/<run>/<run>.onnx`.
+
+### Check a jump
+
+Training clips include the random movements used for exploring, which hide a hop of about one centimetre. This tests the exported file without them, and prints how many ducks stay on their feet and how high they hop:
+
+```bash
+uv run python scripts/check_jump.py path/to/jump.onnx --video-file jump.mp4
+```
+
+A runtime must feed the jump policy its clock in the three walking-command slots: `[cos(2πt/1.6), sin(2πt/1.6), 0]`, starting at `t = 0`.
+
+It must also add the example hop. The policy only outputs corrections, so each joint target is `standing pose + example hop(t) + policy output`. The hop is `EXAMPLE_HOP` in `src/mjlab_microduck/tasks/xgoduck_jump_env_cfg.py`. The "last action" input stays the policy output alone.
 
 ## Repository contents
 
