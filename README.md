@@ -88,6 +88,8 @@ uv run python scripts/check_jump.py path/to/jump.onnx --video-file jump.mp4
 
 A runtime must feed the jump policy its clock in the three walking-command slots: `[cos(2πt/1.6), sin(2πt/1.6), 0]`, starting at `t = 0`.
 
+It must also add the example hop. The policy only outputs corrections, so each joint target is `standing pose + example hop(t) + policy output`. The hop is `EXAMPLE_HOP` in `src/mjlab_microduck/tasks/xgoduck_jump_env_cfg.py`. The "last action" input stays the policy output alone.
+
 ## Repository contents
 
 - `src/mjlab_microduck/`: training environments, robot assets, and actuator integration.

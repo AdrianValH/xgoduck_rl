@@ -48,22 +48,19 @@ def _trunk_height(env: ManagerBasedRlEnv) -> torch.Tensor:
     return torch.nan_to_num(z, nan=0.0)
 
 
-def jump_crouch(
-    env: ManagerBasedRlEnv, command_name: str, start: float, end: float,
-    target_height: float, std: float,
-) -> torch.Tensor:
-    """Wind-up: lower the trunk so the legs have travel to push through."""
-    height = torch.exp(-((_trunk_height(env) - target_height) / std) ** 2)
-    return height * _in_window(_phase(env, command_name), start, end)
-
-
-def jump_takeoff_velocity(
+def jump_takeoff_speed(
     env: ManagerBasedRlEnv, command_name: str, start: float, end: float, max_speed: float,
 ) -> torch.Tensor:
-    """Push-off: upward trunk speed in m/s, capped so a violent launch earns no extra."""
+    """Push-off: upward trunk speed, counted so that one fast push beats a slow rise.
+
+    Plain speed added up over time is just the distance risen, so standing up
+    slowly would earn as much as jumping. Squaring it makes the speed matter:
+    at ``max_speed`` the result is that speed in m/s, at half of it a quarter.
+    The cap means a violent launch earns no extra.
+    """
     vz = torch.nan_to_num(env.scene["robot"].data.root_link_lin_vel_w[:, 2], nan=0.0)
     window = _in_window(_phase(env, command_name), start, end)
-    return vz.clamp(0.0, max_speed) * window * _upright_gate(env)
+    return vz.clamp(0.0, max_speed).square() / max_speed * window * _upright_gate(env)
 
 
 class JumpHeight:
@@ -134,8 +131,14 @@ class JumpHeight:
 def stand_after_jump(
     env: ManagerBasedRlEnv, command_name: str, sensor_name: str, start: float,
     target_height: float, height_std: float, pose_std: float,
+    jump_term: str, share_without_jump: float,
 ) -> torch.Tensor:
-    """Recovery: both feet down AND standing height AND home pose AND level."""
+    """Recovery: both feet down AND standing height AND home pose AND level.
+
+    A duck that never left the floor gets only ``share_without_jump`` of this. The
+    rest grows with the height of the jump it is landing from, otherwise standing
+    still the whole time would be the easiest way to earn it.
+    """
     robot = env.scene["robot"]
     grounded = (env.scene.sensors[sensor_name].data.found > 0).all(dim=1).float()
     height = torch.exp(-((_trunk_height(env) - target_height) / height_std) ** 2)
@@ -145,7 +148,10 @@ def stand_after_jump(
     # The passive backlash hinges move at most 1.5 degrees, so they barely count.
     pose = torch.exp(-(error.square().sum(dim=-1) / 14.0) / pose_std**2)
     window = _in_window(_phase(env, command_name), start, 1.0)
-    return grounded * height * pose * _upright_gate(env) * window
+    jump = env.reward_manager.get_term_cfg(jump_term)
+    jumped = jump.func.best / jump.params["target_height"]
+    earned = share_without_jump + (1.0 - share_without_jump) * jumped
+    return grounded * height * pose * _upright_gate(env) * window * earned
 
 
 def landing_force(

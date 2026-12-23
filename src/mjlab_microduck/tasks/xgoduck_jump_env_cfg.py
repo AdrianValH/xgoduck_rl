@@ -7,7 +7,7 @@ gives the trainer five things:
 
   clock         tells the policy how far into the jump it is (command slot)
   observations  what the policy can sense (inherited, 61 numbers)
-  actions       what it controls: 14 joint targets (inherited)
+  actions       what it controls: 14 joint targets, on top of an example hop
   rewards       a score for each moment, which is where "jump" is defined
   terminations  when an attempt has failed
 
@@ -23,7 +23,7 @@ exactly like GroundPick, so the 61-number input is unchanged. A runtime must
 feed the same clock with period JUMP_PERIOD_S, starting at 0.
 
     phase   0.00 ... 0.25 ......... 0.50 .................. 1.00
-            crouch  | push off, fly, land | recover and stand
+            wind up | push off, fly, land | recover and stand
 """
 from copy import deepcopy
 from dataclasses import fields, replace
@@ -38,6 +38,7 @@ from .microduck_ball_kick_env_cfg import (
     MicroduckBallKickRlCfg,
     make_microduck_ball_kick_env_cfg,
 )
+from .xgoduck_jump_action import ExampleHopActionCfg
 from .xgoduck_physics import configure_xgoduck_physics
 from .xgoduck_tricks_env_cfg import (
     add_non_foot_ground_failure,
@@ -45,16 +46,22 @@ from .xgoduck_tricks_env_cfg import (
 )
 
 JUMP_PERIOD_S = 1.6
-CROUCH_END = 0.25   # 0.40 s
+TAKEOFF = 0.25      # 0.40 s
 FLIGHT_END = 0.50   # 0.80 s
 
-# Trunk height while crouching: about 3 cm below standing.
-CROUCH_Z = XGODUCK_STAND_Z - 0.030
 # Deliberately small. See landing_force: a higher jump lands harder.
 TARGET_CLEARANCE_M = 0.015
 MAX_TAKEOFF_SPEED = 0.7
 # The duck weighs about 7.8 N; allow roughly four times that before charging.
 FREE_LANDING_FORCE_N = 30.0
+
+# A hop found by searching over simple wind-up, push and tuck poses in simulation.
+# (seconds, degrees away from standing for the left hip pitch, knee and ankle)
+EXAMPLE_HOP = (
+    (0.40, (-58.0, -8.0, 19.0)),   # wind up
+    (0.06, (21.0, -48.0, 70.0)),   # push
+    (0.04, (-50.0, 81.0, -18.0)),  # tuck the feet up
+)
 
 FEET = "feet_ground_contact"
 
@@ -79,6 +86,8 @@ def make_xgoduck_jump_env_cfg(play: bool = False):
     spawn["standing_z_min"] = XGODUCK_STAND_Z - 0.005
     spawn["standing_z_max"] = XGODUCK_STAND_Z + 0.005
     add_non_foot_ground_failure(cfg)
+    # Half the cost of a BallKick fall: at the full cost, not trying is the best choice.
+    cfg.rewards["failure"].weight = -10.0
     # Learn the jump first; add shoves once it works.
     cfg.events.pop("push_robot", None)
     cfg.curriculum.pop("push_magnitude", None)
@@ -98,27 +107,29 @@ def make_xgoduck_jump_env_cfg(play: bool = False):
     )
     cfg.commands["twist"] = mdp.GroundPickPhaseCommandCfg(**command)
 
+    # ── Actions: the example hop plus the policy's corrections ───────────────
+    cfg.actions["joint_pos"] = ExampleHopActionCfg(
+        **vars(cfg.actions["joint_pos"]), command_name="twist",
+        period=JUMP_PERIOD_S, keyframes=EXAMPLE_HOP,
+    )
+
     # ── Rewards: the jump ────────────────────────────────────────────────────
     window = {"command_name": "twist"}
-    cfg.rewards["jump_crouch"] = RewardTermCfg(
-        func=jump.jump_crouch, weight=2.0,
-        params={**window, "start": 0.05, "end": CROUCH_END,
-                "target_height": CROUCH_Z, "std": 0.02},
-    )
     cfg.rewards["jump_takeoff"] = RewardTermCfg(
-        func=jump.jump_takeoff_velocity, weight=40.0,
-        params={**window, "start": CROUCH_END, "end": FLIGHT_END,
+        func=jump.jump_takeoff_speed, weight=80.0,
+        params={**window, "start": TAKEOFF, "end": FLIGHT_END,
                 "max_speed": MAX_TAKEOFF_SPEED},
     )
     cfg.rewards["jump_height"] = RewardTermCfg(
-        func=jump.JumpHeight, weight=6.0,
-        params={**window, "sensor_name": FEET, "start": CROUCH_END, "end": FLIGHT_END,
+        func=jump.JumpHeight, weight=10.0,
+        params={**window, "sensor_name": FEET, "start": TAKEOFF, "end": FLIGHT_END,
                 "target_height": TARGET_CLEARANCE_M},
     )
     cfg.rewards["stand_after_jump"] = RewardTermCfg(
         func=jump.stand_after_jump, weight=4.0,
         params={**window, "sensor_name": FEET, "start": FLIGHT_END,
-                "target_height": XGODUCK_STAND_Z, "height_std": 0.02, "pose_std": 0.3},
+                "target_height": XGODUCK_STAND_Z, "height_std": 0.03, "pose_std": 0.5,
+                "jump_term": "jump_height", "share_without_jump": 0.25},
     )
 
     # ── Rewards: how it should look, and what protects the hardware ──────────
@@ -154,3 +165,6 @@ XgoduckJumpRlCfg = replace(
     deepcopy(MicroduckBallKickRlCfg), logger="tensorboard", experiment_name="xgoduck_jump",
     run_name="xgoduck", upload_model=False, max_iterations=3_000, save_interval=100,
 )
+# Start with less random movement than usual. At 1.0 rad the exploring itself makes a
+# hopping duck fall, and training settles for a safe bob with the feet on the floor.
+XgoduckJumpRlCfg.actor.distribution_cfg["init_std"] = 0.3
